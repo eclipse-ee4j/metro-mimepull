@@ -470,6 +470,13 @@ NEXT:   while (off <= last) {
                 }
                 if (offset+hdrLen+1 >= len) {   // No more data in the stream
                     assert eof;
+                    if (isBoundaryLine(hdrLen)) {
+                        // Boundary at EOF without a line terminator: shift
+                        // the buffer to the boundary (unconsumed) for
+                        // readBody() and end the headers.
+                        adjustBuf(offset, len-offset);
+                        return "";
+                    }
                     return null;
                 }
                 if (buf[offset+hdrLen] == '\r' && buf[offset+hdrLen+1] == '\n') {
@@ -483,9 +490,45 @@ NEXT:   while (off <= last) {
                 return null;
             }
 
+            if (isBoundaryLine(hdrLen)) {
+                // A part with an empty body may omit the blank line after
+                // its headers (RFC 2046: body-part := MIME-part-headers
+                // [CRLF *OCTET]). Shift the buffer to the boundary line
+                // (unconsumed) for readBody(), and signal end of headers.
+                adjustBuf(offset, len-offset);
+                return "";
+            }
+
             String hdr = new String(buf, offset, hdrLen, HEADER_ENCODING);
             offset += hdrLen+lwsp;
             return hdr;
+        }
+
+        /**
+         * Whether the line starting at {@code offset} with length
+         * {@code hdrLen} is a boundary delimiter: the boundary bytes,
+         * optionally followed only by LWSP, or by {@code --} (closing
+         * boundary) and only LWSP.
+         */
+        private boolean isBoundaryLine(int hdrLen) {
+            if (hdrLen < bl) {
+                return false;
+            }
+            for (int i = 0; i < bl; i++) {
+                if (buf[offset+i] != bndbytes[i]) {
+                    return false;
+                }
+            }
+            int i = bl;
+            if (i + 1 < hdrLen && buf[offset+i] == '-' && buf[offset+i+1] == '-') {
+                i += 2;
+            }
+            for (; i < hdrLen; i++) {
+                if (buf[offset+i] != ' ' && buf[offset+i] != '\t') {
+                    return false;
+                }
+            }
+            return true;
         }
 
     }
