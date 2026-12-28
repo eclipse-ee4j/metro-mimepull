@@ -258,6 +258,37 @@ public class ParsingTest {
         Assert.assertTrue(gotException);
     }
 
+    // Regression test for #12: a part whose headers are immediately
+    // followed by the next boundary (no blank line, empty body) must keep
+    // its headers and have an empty body, not swallow the boundary as a header.
+    @Test
+    public void testEmptyPartWithoutBlankLine() throws Exception {
+        String message = "mime preamble\n"
+                + "--rNmigcMAf6HIo0Q2xJ9-vjkH\n"
+                + "Content-Disposition: form-data; name=root-fields\n"
+                + "--rNmigcMAf6HIo0Q2xJ9-vjkH\n"
+                + "Content-Id: second\n"
+                + "\n"
+                + "hello\n"
+                + "--rNmigcMAf6HIo0Q2xJ9-vjkH--";
+        MIMEMessage mm = new MIMEMessage(new ByteArrayInputStream(message.getBytes()), "rNmigcMAf6HIo0Q2xJ9-vjkH");
+        mm.parseAll();
+        List<MIMEPart> parts = mm.getAttachments();
+        Assert.assertEquals(2, parts.size());
+        List<String> disposition = parts.get(0).getHeader("Content-Disposition");
+        Assert.assertNotNull("first part should keep its Content-Disposition header", disposition);
+        Assert.assertTrue(disposition.get(0).contains("name=root-fields"));
+        InputStream is = parts.get(0).read();
+        Assert.assertEquals("first part should be empty", -1, is.read());
+        is.close();
+        Assert.assertEquals("second", parts.get(1).getContentId());
+        byte[] buf = new byte[8192];
+        InputStream second = parts.get(1).read();
+        int len = second.read(buf, 0, buf.length);
+        Assert.assertEquals("hello", new String(buf, 0, len));
+        second.close();
+    }
+
     @Test
     public void testInvalidMimeMessage() {
         final String invalidMessage = "--boundary\n"
